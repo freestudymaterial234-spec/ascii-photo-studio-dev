@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ASCII Photo Studio</title>
+<style>
+:root{color-scheme:dark;--bg:#070914;--panel:#111729;--line:#26324b;--accent:#8b5cf6;--muted:#aab4c8}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#17203b 0,#070914 55%);color:#f5f7ff;font-family:system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh}
+header{padding:22px 16px 14px;text-align:center}h1{font-size:25px;margin:0 0 6px}header p{margin:0;color:var(--muted);font-size:13px}
+main{max-width:850px;margin:auto;padding:12px}
+.panel{background:#111729eF;border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:14px;box-shadow:0 12px 32px #0004}
+label{display:block;font-size:13px;color:#cbd5e1;margin:0 0 8px}
+input[type=file]{width:100%;padding:12px;background:#0b1020;border:1px dashed #53617e;border-radius:12px;color:#dbeafe}
+.controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;margin-top:15px}
+.control{min-width:0}.control input,.control select{width:100%}
+input[type=range]{accent-color:#a78bfa}
+select,button{border:1px solid var(--line);border-radius:11px;padding:11px;background:#0b1020;color:white;font:inherit}
+button{background:var(--accent);border:0;font-weight:650;cursor:pointer}
+button.secondary{background:#202b43;border:1px solid #3b4966}
+.actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:16px}
+.preview-wrap{overflow:auto;background:#050711;border:1px solid #27334d;border-radius:13px;padding:10px;min-height:130px}
+canvas{display:none;max-width:100%;height:auto}
+#ascii{font:6px/1.0 "Courier New",monospace;white-space:pre;letter-spacing:0;margin:0;color:#f0e8df}
+.empty{color:#8491aa;text-align:center;padding:38px 10px;font-size:14px}
+.note{font-size:12px;color:var(--muted);line-height:1.5;margin:10px 0 0}
+.status{font-size:13px;color:#c4b5fd;margin-top:12px;min-height:18px}
+@media(max-width:520px){.controls{grid-template-columns:1fr 1fr}h1{font-size:22px}.panel{padding:13px}#ascii{font-size:4px}}
+</style>
+</head>
+<body>
+<header>
+<h1>✦ ASCII PHOTO STUDIO</h1>
+<p>अपनी फोटो को टेक्स्ट आर्ट में बदलें</p>
+</header>
+<main>
+<section class="panel">
+<label for="photo">1. मोबाइल गैलरी से फोटो चुनें</label>
+<input id="photo" type="file" accept="image/*">
+<div class="controls">
+<div class="control">
+<label for="width">डिटेल / चौड़ाई: <b id="widthVal">120</b></label>
+<input id="width" type="range" min="40" max="220" value="120">
+</div>
+<div class="control">
+<label for="contrast">कॉन्ट्रास्ट: <b id="contrastVal">1.15</b></label>
+<input id="contrast" type="range" min="0.5" max="2" step="0.05" value="1.15">
+</div>
+<div class="control">
+<label for="ramp">अक्षरों की स्टाइल</label>
+<select id="ramp">
+<option value=" .:-=+*#%@">Standard</option>
+<option value=" .'`^&quot;,:;Il!i&gt;&lt;~+_-?][}{1)(|\\/*tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$">Detailed</option>
+<option value="@%#*+=-:. ">Reverse / Bright</option>
+</select>
+</div>
+<div class="control">
+<label for="color">टेक्स्ट रंग</label>
+<select id="color">
+<option value="mono">सफेद</option>
+<option value="green">हरा</option>
+<option value="cyan">सियान</option>
+<option value="warm">क्रीम</option>
+</select>
+</div>
+</div>
+<div class="actions">
+<button id="convert">फोटो को ASCII में बदलें</button>
+<button class="secondary" id="download" disabled>TXT डाउनलोड</button>
+<button class="secondary" id="copy" disabled>कोड कॉपी करें</button>
+</div>
+<div class="status" id="status">फोटो चुनें, फिर “फोटो को ASCII में बदलें” दबाएँ।</div>
+<p class="note">आपकी फोटो इसी ब्राउज़र में प्रोसेस होती है; इसे किसी सर्वर पर अपलोड नहीं किया जाता। बहुत बड़ी फोटो पर चौड़ाई कम रखें।</p>
+</section>
+<section class="panel">
+<label>2. आपका ASCII आउटपुट</label>
+<div class="preview-wrap">
+<div id="empty" class="empty">यहाँ आपकी पूरी फोटो अक्षरों से बनेगी ✨</div>
+<pre id="ascii"></pre>
+</div>
+</section>
+<canvas id="work"></canvas>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const photo=$('photo'),canvas=$('work'),ctx=canvas.getContext('2d',{willReadFrequently:true});
+let image=null,output='';
+$('width').addEventListener('input',()=> $('widthVal').textContent=$('width').value);
+$('contrast').addEventListener('input',()=> $('contrastVal').textContent=Number($('contrast').value).toFixed(2));
+photo.addEventListener('change',()=>{
+ const file=photo.files&&photo.files[0]; if(!file)return;
+ if(!file.type.startsWith('image/')){$('status').textContent='कृपया image file चुनें।';return;}
+ const url=URL.createObjectURL(file);
+ const img=new Image();
+ img.onload=()=>{image=img;URL.revokeObjectURL(url);$('status').textContent=`फोटो तैयार है: ${img.naturalWidth} × ${img.naturalHeight}px`;};
+ img.onerror=()=>{$('status').textContent='फोटो खुल नहीं पाई। दूसरी फोटो चुनें।';URL.revokeObjectURL(url);};
+ img.src=url;
+});
+function makeAscii(){
+ if(!image){$('status').textContent='पहले फोटो चुनें।';return;}
+ const cols=Number($('width').value), rows=Math.max(1,Math.round(cols*image.naturalHeight/image.naturalWidth*0.48));
+ canvas.width=cols;canvas.height=rows;
+ ctx.drawImage(image,0,0,cols,rows);
+ const pixels=ctx.getImageData(0,0,cols,rows).data;
+ const ramp=$('ramp').value, contrast=Number($('contrast').value);
+ let lines=[];
+ for(let y=0;y<rows;y++){
+  let line='';
+  for(let x=0;x<cols;x++){
+   const i=(y*cols+x)*4;
+   let lum=(0.2126*pixels[i]+0.7152*pixels[i+1]+0.0722*pixels[i+2])/255;
+   lum=Math.max(0,Math.min(1,(lum-.5)*contrast+.5));
+   const idx=Math.min(ramp.length-1,Math.floor(lum*(ramp.length-1)));
+   line+=ramp[idx];
+  }
+  lines.push(line);
+ }
+ output=lines.join('\n');
+ $('ascii').textContent=output;
+ $('ascii').style.color=({mono:'#f0e8df',green:'#75f0a5',cyan:'#76e6ff',warm:'#f4d6ad'})[$('color').value];
+ $('ascii').style.fontSize=cols>170?'3px':cols>125?'4px':'5px';
+ $('empty').style.display='none';
+ $('download').disabled=false;$('copy').disabled=false;
+ $('status').textContent=`बन गया! ${cols} कॉलम × ${rows} लाइनें`;
+}
+$('convert').addEventListener('click',makeAscii);
+$('download').addEventListener('click',()=>{
+ if(!output)return;
+ const blob=new Blob([output],{type:'text/plain;charset=utf-8'});
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='ascii-photo.txt';a.click();
+ setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+});
+$('copy').addEventListener('click',async()=>{
+ if(!output)return;
+ try{await navigator.clipboard.writeText(output);$('status').textContent='ASCII कोड कॉपी हो गया!';}
+ catch(e){$('status').textContent='कॉपी उपलब्ध नहीं; TXT डाउनलोड करें।';}
+});
+$('color').addEventListener('change',()=>{if(output)$('ascii').style.color=({mono:'#f0e8df',green:'#75f0a5',cyan:'#76e6ff',warm:'#f4d6ad'})[$('color').value];});
+</script>
+</body>
+</html>
